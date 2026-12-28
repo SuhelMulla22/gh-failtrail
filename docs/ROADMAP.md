@@ -3,7 +3,7 @@
 ## Good first contributions
 
 - Add a synthetic Vitest suite-load failure with a nearby passing suite.
-- Exercise Playwright titles that contain literal suite separators.
+- Add a synthetic Playwright fixture with a retry that changes its error and a separate failed test.
 - Investigate how to associate interleaved shards with individual test records when reliable prefixes exist.
 
 ## Before expanding reporter support

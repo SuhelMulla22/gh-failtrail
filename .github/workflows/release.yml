@@ -111,6 +111,11 @@ jobs:
           chmod +x "$bin"
           [[ "$("$bin" --version)" == "gh-failtrail $TAG ($GITHUB_SHA)" ]]
           "$bin" demo --format json | grep '"relation": "strong"'
+          printf 'FAIL a.ts > fetch\nError: HTTP 401\n' > earlier.log
+          printf 'FAIL a.ts > fetch\nError: HTTP 503\n' > current.log
+          "$bin" compare earlier.log current.log --format json > result.json
+          grep '"relation": "possible"' result.json
+          grep '"different_http_status"' result.json
   publish:
     needs: native
     runs-on: ubuntu-latest

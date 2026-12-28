@@ -130,6 +130,11 @@ var results = map[string]string{
 }
 
 var phrases = map[string]string{
+	"different_http_status":         "HTTP status changed",
+	"different_expected":            "expected value changed",
+	"different_selector":            "selector changed",
+	"incomplete_error":              "part of the error was omitted",
+	"unverified_path":               "a runner path could only be reduced to its filename",
 	"unknown_provenance":            "PR or branch association is uncertain",
 	"retry_only":                    "only same-commit retry evidence is available",
 	"same_test":                     "same test",
@@ -156,7 +161,7 @@ func why(reasons []string) string {
 			parts = append(parts, r)
 		}
 	}
-	return strings.Join(parts, "; ")
+	return strings.Join(parts, ", ")
 }
 
 func errorLine(e match.ErrorInfo) string {
@@ -165,7 +170,7 @@ func errorLine(e match.ErrorInfo) string {
 		s = e.Category
 	}
 	if e.Operator != "" {
-		s += ": " + e.Operator
+		s += ": " + strings.ReplaceAll(e.Operator, "_", " ")
 	}
 	if e.Expected != "" {
 		s += " " + e.Expected
@@ -195,24 +200,34 @@ func evidenceLine(e match.Evidence) string {
 	if where == "" {
 		where = e.Label
 	}
-	s := fmt.Sprintf("%s (%s", where, e.Relationship)
+	s := fmt.Sprintf("%s (%s", where, strings.ReplaceAll(e.Relationship, "_", " "))
 	if e.PR > 0 {
 		s += fmt.Sprintf(", PR %d", e.PR)
 	}
 	s += ")"
+	if e.Relationship == match.RelLocal {
+		s = where
+	}
 	if e.Observed != "" {
 		s += ", observed " + e.Observed
 	}
 	return s
 }
 
-const caveat = "A matching log shows recurrence, not cause. It does not clear a PR."
+const caveat = "Recurrence alone cannot establish cause or clear a PR for merge."
 
 const noTarget = "No recognizable Vitest or Playwright failure in the current log. Use the full plain log of the failed job."
 
+func pluralFailure(n int) string {
+	if n == 1 {
+		return "failure"
+	}
+	return "failures"
+}
+
 func text(r Report) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "FailTrail: %d current failure(s), status %s\n", len(r.Findings), r.Status)
+	fmt.Fprintf(&b, "FailTrail  %s  |  %d current %s\n", r.Status, len(r.Findings), pluralFailure(len(r.Findings)))
 	if len(r.Findings) == 0 {
 		fmt.Fprintf(&b, "\n%s\n", noTarget)
 	}
@@ -228,11 +243,17 @@ func text(r Report) string {
 		if env := envLine(f); env != "" {
 			fmt.Fprintf(&b, "Env        %s\n", env)
 		}
-		fmt.Fprintf(&b, "Evidence   strong: %d job(s) on %d other PR(s); possible: %d job(s)\n",
-			f.Counts.StrongJobs, f.Counts.OtherPRs, f.Counts.PossibleJobs)
+		if r.Target != nil {
+			fmt.Fprintf(&b, "Evidence   %d strong, %d other PRs, %d possible\n",
+				f.Counts.StrongJobs, f.Counts.OtherPRs, f.Counts.PossibleJobs)
+		}
 		for _, group := range [][]match.Evidence{f.Matches, f.Weak, f.Retries} {
 			for _, e := range group {
-				fmt.Fprintf(&b, "  %-8s %s\n", e.Relation, evidenceLine(e))
+				if e.Relationship == match.RelLocal {
+					fmt.Fprintf(&b, "Evidence   %s\n", evidenceLine(e))
+				} else {
+					fmt.Fprintf(&b, "  %-8s %s\n", e.Relation, evidenceLine(e))
+				}
 			}
 		}
 		fmt.Fprintf(&b, "Next check %s\n", f.NextCheck)
@@ -272,11 +293,14 @@ func mdEvidence(e match.Evidence) string {
 		// Built from validated owner, repository and numeric IDs.
 		where = "[job](" + e.JobURL + ")"
 	}
-	s := where + " (" + md(e.Relationship)
+	s := where + " (" + md(strings.ReplaceAll(e.Relationship, "_", " "))
 	if e.PR > 0 {
 		s += fmt.Sprintf(", PR %d", e.PR)
 	}
 	s += ")"
+	if e.Relationship == match.RelLocal {
+		s = where
+	}
 	if e.Observed != "" {
 		s += ", observed " + md(e.Observed)
 	}
@@ -298,7 +322,9 @@ func markdown(r Report) string {
 		if env := envLine(f); env != "" {
 			fmt.Fprintf(&b, "- Environment: %s\n", md(env))
 		}
-		fmt.Fprintf(&b, "- Strong matches in %d jobs across %d other PRs. Earlier matching attempts: %d.\n", f.Counts.StrongJobs, f.Counts.OtherPRs, f.Counts.SameRunAttempts)
+		if r.Target != nil {
+			fmt.Fprintf(&b, "- Strong matches in %d jobs across %d other PRs. Earlier matching attempts: %d.\n", f.Counts.StrongJobs, f.Counts.OtherPRs, f.Counts.SameRunAttempts)
+		}
 		for _, group := range [][]match.Evidence{f.Matches, f.Weak, f.Retries} {
 			for _, e := range group {
 				fmt.Fprintf(&b, "- Evidence (%s): %s\n", e.Relation, mdEvidence(e))

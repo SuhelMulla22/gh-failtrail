@@ -197,3 +197,35 @@ func TestURLAndDemo(t *testing.T) {
 		t.Fatal(c)
 	}
 }
+
+func TestExplainChangedEvidence(t *testing.T) {
+	const head = "FAIL src/test.ts > receives data\n"
+	for _, c := range []struct{ a, b, code, phrase string }{
+		{"Error: HTTP 401", "Error: HTTP 503", "different_http_status", "HTTP status"},
+		{"AssertionError: expected 450 to be less than 250", "AssertionError: expected 680 to be less than 500", "different_expected", "expected value"},
+		{"Error: expect(locator).toBeVisible() failed\nLocator: #PRIVATE_A", "Error: expect(locator).toBeVisible() failed\nLocator: #PRIVATE_B", "different_selector", "selector"},
+	} {
+		a, b := write(t, "earlier.log", head+c.a), write(t, "current.log", head+c.b)
+		for _, format := range []string{"text", "markdown", "json"} {
+			status, out, diag := run("compare", a, b, "--format", format)
+			want := c.phrase
+			if format == "json" {
+				want = c.code
+			}
+			if status != 0 || !strings.Contains(out, want) || strings.Contains(out+diag, "PRIVATE") {
+				t.Errorf("missing explanation or secret in %s for %s", format, c.code)
+			}
+		}
+	}
+}
+func TestCommandSecrets(t *testing.T) {
+	for _, title := range []string{`login --password PRIVATE`, `login {"access_token":"PRIVATE"}`, `login --api-key PRIVATE`} {
+		p := write(t, "s.log", "FAIL src/auth.ts > "+title+"\nError: HTTP 403\n")
+		for _, format := range []string{"text", "markdown", "json"} {
+			status, out, diag := run("compare", p, p, "--format", format)
+			if status != 0 || strings.Contains(out+diag, "PRIVATE") {
+				t.Error("unsafe output", format)
+			}
+		}
+	}
+}

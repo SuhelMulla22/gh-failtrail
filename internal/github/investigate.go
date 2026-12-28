@@ -640,6 +640,11 @@ var (
 
 // issueTerm returns a short identifier that is safe to send to search.
 func issueTerm(f parse.Failure) string {
+	// Check the complete identifiers before splitting them into searchable
+	// fragments. A safe-looking fragment can belong to a sensitive value.
+	if f.PathUncertain || !redact.Safe(f.Title) || !redact.Safe(f.File) {
+		return ""
+	}
 	parts := strings.Split(f.Title, " > ")
 	file := f.File[strings.LastIndex(f.File, "/")+1:]
 	for _, t := range []string{parts[len(parts)-1], file} {

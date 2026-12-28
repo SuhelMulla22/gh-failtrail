@@ -11,6 +11,8 @@ import (
 const (
 	MaxInput = 16 << 20
 	MaxLine  = 4096
+	// Input NULs are replaced below, so this cannot collide with a real line.
+	discardedLine = "\x00"
 )
 
 // Warning codes.
@@ -58,8 +60,9 @@ func cleanLines(data []byte) (lines []string, warnings []string) {
 			raw, data = data, nil
 		}
 		if len(raw) > MaxLine {
-			raw = nil // never match two truncated prefixes
+			lines = append(lines, discardedLine)
 			long = true
+			continue
 		}
 		s := strings.ToValidUTF8(string(raw), "")
 		if strings.ContainsAny(s, "\x1b^") {
@@ -79,14 +82,20 @@ func cleanLines(data []byte) (lines []string, warnings []string) {
 
 // NormalizePath turns a runner path into a project-relative slash path.
 func NormalizePath(p string) string {
+	name, _ := normalizePath(p)
+	return name
+}
+
+// The fallback basename is suitable for display but cannot prove identity.
+func normalizePath(p string) (string, bool) {
 	p = strings.ReplaceAll(p, `\`, "/")
 	p = strings.TrimPrefix(p, "file://")
 	p = workspaceRe.ReplaceAllString(p, "")
 	if strings.HasPrefix(p, "/") || (len(p) > 2 && p[1] == ':') {
 		// Unknown absolute location: keep only the file name.
-		return path.Base(p)
+		return path.Base(p), true
 	}
-	return strings.TrimPrefix(p, "./")
+	return strings.TrimPrefix(p, "./"), false
 }
 
 // normalize removes volatile noise while keeping thresholds and codes.

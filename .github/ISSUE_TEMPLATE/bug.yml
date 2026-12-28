@@ -1,5 +1,6 @@
 name: Bug or wrong match
 description: A crash, a wrong result or a missed recurrence
+labels: [bug]
 body:
   - type: markdown
     attributes:
@@ -20,6 +21,7 @@ body:
     id: example
     attributes:
       label: Minimal invented log excerpt
+      description: For a wrong match, include the earlier and current examples with fictional values.
       render: text
   - type: checkboxes
     id: safe

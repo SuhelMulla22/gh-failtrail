@@ -9,6 +9,8 @@ import (
 )
 
 var patterns = []*regexp.Regexp{
+	regexp.MustCompile(`(?i)(?:^|\s)--?(?:password|passwd|token|api[_-]?key|secret|auth(?:orization)?)\s+\S+`),
+	regexp.MustCompile(`(?i)["'](?:password|passwd|token|access[_-]?token|authorization|cookie|api[_-]?key|secret)["']\s*:\s*\S+`),
 	regexp.MustCompile(`gh[pousr]_[A-Za-z0-9]{6,}`),
 	regexp.MustCompile(`github_pat_[A-Za-z0-9_]{6,}`),
 	regexp.MustCompile(`\bsk[-_][A-Za-z0-9_\-]{8,}`),

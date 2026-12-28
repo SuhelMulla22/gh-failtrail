@@ -128,6 +128,9 @@ func Compare(c, h parse.Failure) (string, []string) {
 		}
 		return None, []string{"no_same_test"}
 	}
+	if c.PathUncertain || h.PathUncertain {
+		return Possible, []string{"unverified_path"}
+	}
 	if c.Runner != h.Runner {
 		return Possible, []string{"same_test", "different_runner"}
 	}
@@ -144,10 +147,22 @@ func Compare(c, h parse.Failure) (string, []string) {
 	reasons := []string{"same_test"}
 	equivalent := false
 	switch {
+	case c.Sig.Incomplete || h.Sig.Incomplete:
+		reasons = append(reasons, "incomplete_error")
 	case c.Sig.Category == parse.CatUnknown || h.Sig.Category == parse.CatUnknown:
 		reasons = append(reasons, "no_specific_error")
 	case !c.Sig.Equivalent(h.Sig):
 		reasons = append(reasons, "different_error")
+		a, b := c.Sig, h.Sig
+		if a.HTTPStatus != 0 && b.HTTPStatus != 0 && a.HTTPStatus != b.HTTPStatus {
+			reasons = append(reasons, "different_http_status")
+		}
+		if a.Expected != "" && b.Expected != "" && a.Expected != b.Expected {
+			reasons = append(reasons, "different_expected")
+		}
+		if a.Selector != "" && b.Selector != "" && a.Selector != b.Selector {
+			reasons = append(reasons, "different_selector")
+		}
 	case !c.Sig.Specific():
 		if c.Sig.Category == parse.CatTimeout {
 			reasons = append(reasons, "generic_timeout")

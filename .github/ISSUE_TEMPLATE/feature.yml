@@ -1,5 +1,6 @@
 name: Feature request
 description: Suggest a reporter, evidence rule or CLI improvement
+labels: [enhancement]
 body:
   - type: textarea
     id: problem

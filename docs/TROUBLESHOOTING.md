@@ -2,7 +2,7 @@
 
 | Symptom | Next check |
 | --- | --- |
-| Extension missing | Check `gh extension list` and the published release assets for your OS and architecture. Use the source build if the first release is pending. |
+| Extension missing | Check `gh extension list` and the published release assets for your OS and architecture. See the [source build](../README.md#build-from-source) if your target is unavailable. |
 | Invalid URL | Copy the job page on github.com. Keep `/actions/runs/123/job/456`. Remove unexpected query parameters. A step fragment such as `#step:3:10` is safe. |
 | Authentication or permission error | Run `gh auth status --hostname github.com` locally and check your active account, organization SSO and Actions read access. Never paste authentication output into an issue. |
 | Forbidden, missing or expired logs | Open the job in the browser. A private job may be indistinguishable from a missing one. Use `compare` if you saved the logs. |
