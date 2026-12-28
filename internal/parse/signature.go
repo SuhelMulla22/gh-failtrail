@@ -2,6 +2,7 @@ package parse
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -18,6 +19,7 @@ const (
 
 // Signature holds the stable structural signals of a failure.
 type Signature struct {
+	Incomplete bool
 	Category   string
 	Type       string
 	Operator   string
@@ -41,6 +43,9 @@ func (s Signature) Ordering() bool {
 
 // Specific reports whether the signature is precise enough for a strong match.
 func (s Signature) Specific() bool {
+	if s.Incomplete {
+		return false
+	}
 	switch s.Category {
 	case CatUnknown:
 		return false
@@ -50,19 +55,26 @@ func (s Signature) Specific() bool {
 	if genericRe.MatchString(s.Detail) && s.Operator == "" {
 		return false
 	}
-	if strings.HasPrefix(s.Operator, "to") && s.Selector == "" && s.Expected == "" && s.Actual == "" {
+	if s.Category == CatAssertion && s.Operator != "" && s.Expected == "" {
+		// A locator matcher can identify its subject without an expected
+		// operand. An ordering assertion always needs its bound.
+		switch strings.TrimPrefix(s.Operator, "not_") {
+		case "toBeVisible", "toBeHidden", "toBeAttached", "toBeEnabled", "toBeDisabled",
+			"toBeChecked", "toBeEditable", "toBeEmpty", "toBeFocused", "toBeInViewport":
+			return s.Selector != ""
+		}
 		return false
 	}
 	return s.Operator != "" || s.Detail != "" || s.HTTPStatus != 0
 }
 
-func (s Signature) key() string {
-	actual := s.Actual
+// Use comparable fields directly so matching never builds a temporary copy
+// of potentially large multi-line assertion diffs.
+func (s Signature) key() Signature {
 	if s.Ordering() {
-		actual = ""
+		s.Actual = ""
 	}
-	return strings.Join([]string{s.Category, s.Type, s.Operator, s.Expected, actual,
-		strconv.Itoa(s.HTTPStatus), s.Selector, s.Detail}, "\x00")
+	return s
 }
 
 // Equivalent compares everything except observed measurements and line numbers.
@@ -107,7 +119,7 @@ func frame(lines []string) (string, int) {
 // signature reads the first error of a failure block.
 func signature(lines []string) (Signature, string, int) {
 	file, line := frame(lines)
-	s := Signature{Category: CatUnknown}
+	s := Signature{Category: CatUnknown, Incomplete: slices.Contains(lines, discardedLine)}
 	start, msg := -1, ""
 	for i, l := range lines {
 		if m := errRe.FindStringSubmatch(l); m != nil {
@@ -151,10 +163,10 @@ func signature(lines []string) (Signature, string, int) {
 			s.Selector = strings.TrimSpace(m[1])
 		}
 		if m := expectedRe.FindStringSubmatch(l); m != nil && expected == "" && !inDiff {
-			expected = normalize(m[1])
+			expected = strings.TrimSpace(m[1])
 		}
 		if m := receivedRe.FindStringSubmatch(l); m != nil && received == "" && !inDiff {
-			received = normalize(m[1])
+			received = strings.TrimSpace(m[1])
 		}
 		if m := limitRe.FindStringSubmatch(l); m != nil && limit == "" {
 			limit = m[1]
@@ -163,9 +175,9 @@ func signature(lines []string) (Signature, string, int) {
 			inDiff = true
 			continue
 		}
-		if inDiff && len(diff) < 40 && (strings.HasPrefix(t, "- ") || strings.HasPrefix(t, "+ ")) &&
+		if inDiff && (strings.HasPrefix(t, "- ") || strings.HasPrefix(t, "+ ")) &&
 			!strings.HasPrefix(t, "+ Received") {
-			diff = append(diff, normalize(t))
+			diff = append(diff, t)
 		}
 	}
 	msg = strings.TrimSpace(msg)
@@ -179,9 +191,9 @@ func signature(lines []string) (Signature, string, int) {
 		s.Actual, s.Operator, s.Expected = m[2], strings.ReplaceAll(m[3], " ", "_"), m[4]
 	} else if m := eqRe.FindStringSubmatch(msg); m != nil {
 		s.Category = CatAssertion
-		s.Actual = normalize(m[2])
+		s.Actual = m[2]
 		s.Operator = strings.ReplaceAll(m[3]+m[4], " ", "_")
-		s.Expected = normalize(m[5])
+		s.Expected = m[5]
 		s.Detail = strings.TrimSpace(normalize(m[1]) + " " + strings.Join(diff, "\n"))
 	} else if m := matcherRe.FindStringSubmatch(msg); m != nil {
 		s.Category = CatAssertion

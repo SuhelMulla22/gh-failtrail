@@ -22,18 +22,26 @@ type Env struct {
 
 // Failure is one distinct test failure within a job.
 type Failure struct {
-	Runner      string
-	File        string
-	Title       string
-	Sig         Signature
-	Frame       string
-	FrameLine   int
-	Env         Env
-	Occurrences int
+	Runner        string
+	File          string
+	Title         string
+	Sig           Signature
+	Frame         string
+	FrameLine     int
+	Env           Env
+	Occurrences   int
+	PathUncertain bool
+	reporterTitle string
 }
 
 // Key is the test identity.
-func (f Failure) Key() string { return f.File + "\x00" + f.Title }
+func (f Failure) Key() string {
+	title := f.Title
+	if f.reporterTitle != "" {
+		title = f.reporterTitle
+	}
+	return f.File + "\x00" + title
+}
 
 // Result is everything extracted from one log.
 type Result struct {
@@ -58,7 +66,8 @@ var (
 )
 
 type header struct {
-	runner, file, title, label string
+	runner, file, title, label, reporterTitle string
+	pathUncertain                             bool
 }
 
 func vitestHeader(line string) (header, bool) {
@@ -66,7 +75,8 @@ func vitestHeader(line string) (header, bool) {
 	if m == nil {
 		return header{}, false
 	}
-	h := header{runner: "vitest", file: NormalizePath(m[3]), label: strings.TrimSpace(m[1] + m[2])}
+	file, uncertain := normalizePath(m[3])
+	h := header{runner: "vitest", file: file, pathUncertain: uncertain, label: strings.TrimSpace(m[1] + m[2])}
 	if m[4] != "" {
 		parts := strings.Split(m[4], " > ")
 		for i := range parts {
@@ -87,8 +97,9 @@ func playwrightHeader(line string) (header, bool) {
 	title := strings.TrimRight(m[3], "─ ")
 	title = retrySufRe.ReplaceAllString(title, "")
 	title = strings.TrimRight(title, "─ ")
-	title = strings.ReplaceAll(title, " › ", " > ")
-	return header{runner: "playwright", file: NormalizePath(m[2]), title: title, label: m[1]}, true
+	// Preserve separators for identity. A literal " > " can occur in a title.
+	file, uncertain := normalizePath(m[2])
+	return header{runner: "playwright", file: file, pathUncertain: uncertain, reporterTitle: title, title: strings.ReplaceAll(title, " › ", " > "), label: m[1]}, true
 }
 
 func boundary(line string) bool {
@@ -107,12 +118,12 @@ func boundary(line string) bool {
 		summaryRe.MatchString(t)
 }
 
-func body(lines []string, start int) ([]string, int) {
+func body(lines []string, start int) ([]string, int, bool) {
 	end := start
 	for end < len(lines) && end-start < maxBodyLines && !boundary(lines[end]) {
 		end++
 	}
-	return lines[start:end], end
+	return lines[start:end], end, end < len(lines) && end-start == maxBodyLines && !boundary(lines[end])
 }
 
 func normalizeOS(v string) string {
@@ -189,12 +200,13 @@ func Parse(data []byte) Result {
 	}
 	lines := dropRunGroups(raw)
 	var all []Failure
+	truncated := false
 	const maxRecords = 512
 	add := func(h header, sig Signature, frame string, frameLine int) {
 		if len(all) >= maxRecords {
 			return
 		}
-		f := Failure{Runner: h.runner, File: h.file, Title: h.title, Sig: sig,
+		f := Failure{Runner: h.runner, File: h.file, Title: h.title, reporterTitle: h.reporterTitle, PathUncertain: h.pathUncertain, Sig: sig,
 			Frame: frame, FrameLine: frameLine, Env: env, Occurrences: 1}
 		f.Env.Project = h.label
 		f.Env.Browser = strings.ToLower(browserRe.FindString(h.label))
@@ -221,8 +233,10 @@ func Parse(data []byte) Result {
 				}
 				j++
 			}
-			b, end := body(lines, j)
+			b, end, cut := body(lines, j)
 			sig, file, line := signature(b)
+			sig.Incomplete = sig.Incomplete || cut
+			truncated = truncated || cut
 			for _, g := range group {
 				add(g, sig, file, line)
 			}
@@ -230,7 +244,8 @@ func Parse(data []byte) Result {
 			continue
 		}
 		if h, ok := playwrightHeader(lines[i]); ok {
-			b, end := body(lines, i+1)
+			b, end, cut := body(lines, i+1)
+			truncated = truncated || cut
 			start := 0
 			for k := range b {
 				if retryRe.MatchString(b[k]) {
@@ -243,12 +258,16 @@ func Parse(data []byte) Result {
 			}
 			if start < len(b) || start == 0 {
 				sig, file, line := signature(b[start:])
+				sig.Incomplete = sig.Incomplete || cut
 				add(h, sig, file, line)
 			}
 			i = end
 			continue
 		}
 		i++
+	}
+	if truncated {
+		warnings = append(warnings, "body_truncated")
 	}
 	failures := dedupe(all)
 	if len(failures) > maxFailures {
@@ -260,22 +279,31 @@ func Parse(data []byte) Result {
 
 // dedupe collapses repeats and retries, preserving first-seen order.
 func dedupe(in []Failure) []Failure {
-	known := map[string]bool{}
+	type testID struct {
+		runner, test, project string
+		uncertain             bool
+	}
+	identity := func(f Failure) testID { return testID{f.Runner, f.Key(), f.Env.Project, f.PathUncertain} }
+	type record struct {
+		testID
+		sig Signature
+	}
+	known := make(map[testID]bool)
 	for _, f := range in {
 		if f.Sig.Category != CatUnknown {
-			known[f.Runner+"\x00"+f.Key()+"\x00"+f.Env.Project] = true
+			known[identity(f)] = true
 		}
 	}
-	index := map[string]int{}
+	index := make(map[record]int)
+	pending := make(map[testID]int)
 	var out []Failure
-	pending := map[string]int{}
 	for _, f := range in {
-		id := f.Runner + "\x00" + f.Key() + "\x00" + f.Env.Project
+		id := identity(f)
 		if f.Sig.Category == CatUnknown && known[id] {
 			pending[id]++
 			continue
 		}
-		k := id + "\x00" + f.Sig.key()
+		k := record{id, f.Sig.key()}
 		if i, ok := index[k]; ok {
 			out[i].Occurrences++
 			continue
@@ -284,7 +312,7 @@ func dedupe(in []Failure) []Failure {
 		out = append(out, f)
 	}
 	for i := range out {
-		id := out[i].Key() + "\x00" + out[i].Env.Project
+		id := identity(out[i])
 		out[i].Occurrences += pending[id]
 		delete(pending, id)
 	}
