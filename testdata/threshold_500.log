@@ -1,0 +1,3 @@
+2026-01-01T10:00:01.0000000Z  FAIL  src/parser.test.ts > parser > large input
+2026-01-01T10:00:01.0000000Z AssertionError: expected 510.2 to be less than 500
+2026-01-01T10:00:01.0000000Z  ❯ src/parser.test.ts:436:21

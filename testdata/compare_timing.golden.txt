@@ -1,0 +1,13 @@
+FailTrail: 1 current failure(s), status complete
+
+TEST       parser > large input
+File       src/parser.test.ts
+Result     Matching earlier failure found (strong)
+Why        same test; same specific error
+Error      AssertionError: less_than 250 (observed now: 327.5)
+Evidence   strong: 1 job(s) on 0 other PR(s); possible: 0 job(s)
+  strong   earlier log (local_file), observed 257.3
+Next check Compare the observed values and runner load against the limit.
+
+Coverage   1 checked, 0 unavailable
+Note       A matching log shows recurrence, not cause. It does not clear a PR.

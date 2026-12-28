@@ -1,0 +1,62 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 18
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Format, modules and tests
+        run: |
+          files=$(gofmt -l .)
+          if [[ -n "$files" ]]; then echo "$files"; exit 1; fi
+          go mod tidy -diff
+          go mod verify
+          go vet ./...
+          go test -count=1 -coverprofile=coverage.out ./...
+          go tool cover -func=coverage.out
+          go build ./...
+      - name: Offline acceptance
+        run: |
+          bin=gh-failtrail
+          if [[ "$RUNNER_OS" == Windows ]]; then bin+=.exe; fi
+          go build -trimpath -ldflags "-X main.version=dev -X main.revision=$GITHUB_SHA" -o "$bin" ./cmd/gh-failtrail
+          python contract/offline_acceptance.py --self-test
+          python contract/offline_acceptance.py "$bin"
+          python contract/smoke.py "$bin" dev "$GITHUB_SHA"
+      - name: Race, fuzz, static analysis, vulnerabilities and workflows
+        if: runner.os == 'Linux'
+        run: |
+          go test -race ./...
+          go test -fuzz=FuzzParse -fuzztime=30s -parallel=2 ./internal/parse
+          go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+          go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+          go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12

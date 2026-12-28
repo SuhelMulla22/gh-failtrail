@@ -1,0 +1,30 @@
+name: Bug or wrong match
+description: A crash, a wrong result or a missed recurrence
+body:
+  - type: markdown
+    attributes:
+      value: "**Do not paste raw CI logs, tokens or signed URLs.** Write a short invented example that shows the same shape."
+  - type: input
+    id: version
+    attributes:
+      label: Output of `gh failtrail --version`, your OS and `gh --version`
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected and actual result
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Minimal invented log excerpt
+      render: text
+  - type: checkboxes
+    id: safe
+    attributes:
+      label: Privacy
+      options:
+        - label: This report contains no private logs, secrets or signed links.
+          required: true

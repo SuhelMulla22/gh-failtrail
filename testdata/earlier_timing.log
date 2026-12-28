@@ -1,0 +1,5 @@
+2026-01-01T10:00:00.0000000Z  ✓ src/other.test.ts (3 tests) 12ms
+2026-01-01T10:00:01.0000000Z  FAIL  src/parser.test.ts > parser > large input
+2026-01-01T10:00:01.0000000Z AssertionError: expected 257.3 to be less than 250
+2026-01-01T10:00:01.0000000Z  ❯ src/parser.test.ts:436:21
+2026-01-01T10:00:02.0000000Z ##[error]Process completed with exit code 1.

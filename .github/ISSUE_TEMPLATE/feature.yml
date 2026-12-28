@@ -1,0 +1,17 @@
+name: Feature request
+description: Suggest a reporter, evidence rule or CLI improvement
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What investigation is difficult today?
+      description: Use invented examples only. Never include credentials or raw logs.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What would a useful result look like?
+      description: Include a case that must stay inconclusive if applicable.
+    validations:
+      required: true

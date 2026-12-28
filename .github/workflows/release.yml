@@ -1,0 +1,144 @@
+name: Release
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: failtrail-publisher
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ github.ref_name }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  gate:
+    if: github.repository == 'SuhelMulla22/gh-failtrail' && github.actor == 'SuhelMulla22' && github.event.created && !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Require an annotated tag on the tested main tip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          repo="repos/$GH_REPO"
+          obj=$(gh api "$repo/git/ref/tags/$TAG" --jq 'select(.object.type=="tag") | .object.sha')
+          [[ -n "$obj" ]]
+          [[ "$(gh api "$repo/git/tags/$obj" --jq 'select(.object.type=="commit") | .object.sha')" == "$GITHUB_SHA" ]]
+          [[ "$(gh api "$repo/commits/main" --jq .sha)" == "$GITHUB_SHA" ]]
+          checks=$(gh api "$repo/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=$GITHUB_SHA" --jq '.workflow_runs[0].conclusion')
+          [[ "$checks" == success ]]
+          releases=$(gh api --paginate "$repo/releases" --jq '.[].tag_name')
+          if grep -Fxq "$TAG" <<< "$releases"; then exit 1; fi
+          previous=$(gh api "$repo/releases" --jq '[.[]|select(.draft==false and .prerelease==false)][0].tag_name // empty')
+          if [[ -n "$previous" ]]; then
+            [[ "$previous" != "$TAG" && "$(printf '%s\n' "$previous" "$TAG" | sort -V | tail -1)" == "$TAG" ]]
+            [[ "$(gh api "$repo/compare/$previous...$GITHUB_SHA" --jq .status)" == ahead ]]
+          else
+            [[ "$TAG" == v0.1.0 ]]
+          fi
+  checks:
+    needs: gate
+    uses: ./.github/workflows/ci.yml
+  build:
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - name: Build from verified source
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          mkdir dist
+          for os in darwin linux windows; do
+            ext=""
+            if [[ "$os" == windows ]]; then ext=".exe"; fi
+            for arch in amd64 arm64; do
+              CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath -buildvcs=false \
+                -ldflags "-s -w -X main.version=$TAG -X main.revision=$GITHUB_SHA" \
+                -o "dist/gh-failtrail-$os-$arch$ext" ./cmd/gh-failtrail
+            done
+          done
+          awk -v version="$TAG" '/^## /{active=($2==version); next} active' CHANGELOG.md > notes.md
+          grep -q '^-' notes.md
+          (cd dist && sha256sum gh-failtrail-* > SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verified-build
+          if-no-files-found: error
+          path: |
+            dist/
+            notes.md
+  native:
+    needs: build
+    timeout-minutes: 8
+    strategy:
+      matrix:
+        include:
+          - {runner: ubuntu-latest, asset: linux-amd64}
+          - {runner: ubuntu-24.04-arm, asset: linux-arm64}
+          - {runner: macos-15-intel, asset: darwin-amd64}
+          - {runner: macos-latest, asset: darwin-arm64}
+          - {runner: windows-latest, asset: windows-amd64.exe}
+          - {runner: windows-11-arm, asset: windows-arm64.exe}
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: verified-build
+      - name: Run the release executable
+        shell: bash
+        env:
+          ASSET: ${{ matrix.asset }}
+        run: |
+          set -euo pipefail
+          bin="dist/gh-failtrail-$ASSET"
+          chmod +x "$bin"
+          [[ "$("$bin" --version)" == "gh-failtrail $TAG ($GITHUB_SHA)" ]]
+          "$bin" demo --format json | grep '"relation": "strong"'
+  publish:
+    needs: native
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: verified-build
+      - name: Validate inventory and downloads before publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd dist
+          printf '%s\n' gh-failtrail-{darwin,linux}-{amd64,arm64} gh-failtrail-windows-{amd64,arm64}.exe > ../expected
+          diff -u ../expected <(cut -c67- SHA256SUMS)
+          diff -u ../expected <(printf '%s\n' gh-failtrail-*)
+          sha256sum --strict -c SHA256SUMS
+          verify_tag() {
+            [[ "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" == "$GITHUB_SHA" ]]
+            [[ "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" == "$GITHUB_SHA" ]]
+          }
+          verify_tag
+          gh release create "$TAG" --draft --verify-tag --title "FailTrail $TAG" --notes-file ../notes.md SHA256SUMS gh-failtrail-*
+          gh release download "$TAG" --dir ../roundtrip
+          diff -rq . ../roundtrip
+          (cd ../roundtrip && sha256sum --strict -c SHA256SUMS)
+          verify_tag
+          gh release edit "$TAG" --draft=false --latest
