@@ -55,3 +55,32 @@ func FuzzParse(f *testing.F) {
 		}
 	})
 }
+
+func TestReporterIdentity(t *testing.T) {
+	for _, tc := range []struct{ header, file, title, project string }{
+		{`FAIL |web unit| src/new flow/login.test.ts > suite > login`, "src/new flow/login.test.ts", "suite > login", "web unit"},
+		{`FAIL [node] src\new flow\login.test.ts > suite > login`, "src/new flow/login.test.ts", "suite > login", "node"},
+		{`1) [mobile chromium] › e2e/new flow/login.spec.ts:20:7 › suite › login ──`, "e2e/new flow/login.spec.ts", "suite > login", "mobile chromium"},
+		{`1) e2e/login.spec.ts:20:7 › handles (retry #2) syntax ──`, "e2e/login.spec.ts", "handles (retry #2) syntax", ""},
+		{`2) e2e/login.spec.ts:23:8 › login (retry #1) ──`, "e2e/login.spec.ts", "login", ""},
+	} {
+		got := Parse([]byte(tc.header + "\nError: HTTP 503\n")).Failures
+		if len(got) != 1 || got[0].File != tc.file || got[0].Title != tc.title || got[0].Env.Project != tc.project {
+			t.Errorf("%s: %+v", tc.header, got)
+		}
+	}
+}
+
+func TestDistinctReporterPaths(t *testing.T) {
+	const log = "FAIL |web| src/first folder/a.ts > saves\nError: HTTP 401\nFAIL |web| src/other folder/a.ts > saves\nError: HTTP 401\n"
+	if got := Parse([]byte(log)).Failures; len(got) != 2 || got[0].Env.Project != got[1].Env.Project {
+		t.Fatalf("lost identity: %+v", got)
+	}
+}
+
+func TestConflictingShardFlags(t *testing.T) {
+	r := Parse([]byte("runner --shard=1/3 other --shard=2/3\nFAIL src/a.ts > saves\nError: HTTP 401\n"))
+	if len(r.Failures) != 1 || !r.Failures[0].Env.Conflict {
+		t.Fatal("ambiguous shard treated as known")
+	}
+}

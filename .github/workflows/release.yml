@@ -93,7 +93,7 @@ jobs:
           - {runner: ubuntu-latest, asset: linux-amd64}
           - {runner: ubuntu-24.04-arm, asset: linux-arm64}
           - {runner: macos-15-intel, asset: darwin-amd64}
-          - {runner: macos-latest, asset: darwin-arm64}
+          - {runner: macos-15, asset: darwin-arm64}
           - {runner: windows-latest, asset: windows-amd64.exe}
           - {runner: windows-11-arm, asset: windows-arm64.exe}
     runs-on: ${{ matrix.runner }}
