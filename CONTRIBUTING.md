@@ -2,6 +2,8 @@
 
 Describe the problem, desired result and one way to verify it. Branch from updated `main`, for example `git switch -c fix/selector-identity`. Add a failing regression, implement the smallest fix and document the user-visible change under Unreleased. Open a PR with evidence. Wait for CI and review before merging. See the [release process](docs/RELEASE.md).
 
+For matching bugs, include two invented log excerpts, which one came first and the relation you expected. Maintainers can apply `false positive` or `missed match` alongside the relevant `area:` label. Use `needs reproduction` when the issue needs a smaller example. Keep sensitive reports in [private reporting](SECURITY.md).
+
 Use Go 1.27.5 and Python 3.9+ for test tooling. The CLI uses only the Go standard library. From the root on Linux or macOS run the following.
 
 ```sh
