@@ -8,7 +8,7 @@
 
 ## Selecting history
 
-The selected job determines the run attempt. The attempt's job list must identify a unique matching name. Job labels must agree. Require earlier creation and start times and reject inconsistent run links. For PR events the base comes from the associated PR or a unique commit-head association. A same-repository push uses its own branch as the baseline. Missing PR provenance prevents a strong PR match.
+The selected job determines the run attempt. The attempt's job list must identify a unique matching name. Job labels must agree. Require earlier creation and start times and reject inconsistent run links. For PR events the base comes from the associated PR or a unique commit-head association. A same-repository push uses its own branch as the baseline. If the PR head has moved, an earlier run can still count as the same PR when GitHub explicitly names only the known target PR and the source repository ID and branch agree. A shared branch alone is insufficient. Missing PR provenance prevents a strong PR match.
 
 Read at most three pages of 100 runs and five pages of 100 jobs per attempt. Within the selected window, prioritize base and distinct PRs before repeated PRs. Look back up to two attempts per earlier run. Check up to three attempts on either side of the selected attempt and reserve one log slot for previous attempts when the budget permits. Only later job conclusions are reported. Sort dated evidence newest first. Count distinct other PR numbers among strong matches. Keep same-commit evidence separate.
 

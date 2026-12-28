@@ -155,3 +155,37 @@ func TestUnsafeMetadata(t *testing.T) {
 		}
 	}
 }
+
+func TestEarlierCommitOnSamePR(t *testing.T) {
+	i := investigator{isPR: true, targetPR: 42, inv: &Investigation{}}
+	repo := &apiRepo{ID: 7}
+	head := apiEnd{SHA: strings.Repeat("b", 40), Repo: repo, Ref: "feature"}
+	pr := apiPR{Number: 42, Head: head, Base: apiEnd{Repo: repo}}
+	r := apiRun{Event: "pull_request", Repository: *repo, HeadRepository: repo, HeadBranch: "feature", HeadSHA: strings.Repeat("a", 40), PullRequests: []apiPR{pr}}
+	if rel, n, _ := i.relate(r); rel != match.RelSamePR || n != 42 {
+		t.Fatalf("lost earlier commit: %s, %d", rel, n)
+	}
+	for _, variant := range []string{"fork", "ref", "ambiguous", "base", "missing", "other PR"} {
+		t.Run(variant, func(t *testing.T) {
+			x := r
+			x.PullRequests = []apiPR{pr}
+			switch variant {
+			case "fork":
+				x.HeadRepository = &apiRepo{ID: 8}
+			case "ref":
+				x.HeadBranch = "other"
+			case "ambiguous":
+				x.PullRequests = append(x.PullRequests, apiPR{Number: 43})
+			case "base":
+				x.Repository.ID = 9
+			case "missing":
+				x.PullRequests = nil
+			case "other PR":
+				x.PullRequests[0].Number = 43
+			}
+			if rel, _, _ := i.relate(x); rel != match.RelUnknown {
+				t.Errorf("unexpected %s", rel)
+			}
+		})
+	}
+}

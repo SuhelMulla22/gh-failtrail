@@ -326,11 +326,24 @@ func (i *investigator) sameRepoHead(r apiRun) bool {
 func (i *investigator) repoPRs(r apiRun) []apiPR {
 	var out []apiPR
 	for _, p := range r.PullRequests {
-		if p.Number > 0 && (p.Head.SHA == "" || p.Head.SHA == r.HeadSHA) && r.Repository.ID > 0 && p.Base.Repo != nil && p.Base.Repo.ID == r.Repository.ID {
+		if p.Number <= 0 || r.Repository.ID <= 0 || p.Base.Repo == nil || p.Base.Repo.ID != r.Repository.ID {
+			continue
+		}
+		if p.Head.SHA == "" || p.Head.SHA == r.HeadSHA || i.earlierPRCommit(r, p) {
 			out = append(out, p)
 		}
 	}
 	return out
+}
+
+// GitHub may return the current PR head even for an older workflow run.
+// Only accept a moved head when the run explicitly names the known target
+// PR and both the source repository and branch corroborate that association.
+func (i *investigator) earlierPRCommit(r apiRun, p apiPR) bool {
+	return i.isPR && p.Number == i.targetPR && len(r.PullRequests) == 1 &&
+		shaRe.MatchString(r.HeadSHA) && shaRe.MatchString(p.Head.SHA) &&
+		r.HeadRepository != nil && r.HeadRepository.ID > 0 && p.Head.Repo != nil &&
+		p.Head.Repo.ID == r.HeadRepository.ID && r.HeadBranch != "" && p.Head.Ref == r.HeadBranch
 }
 
 func safeBranch(s string) string {
