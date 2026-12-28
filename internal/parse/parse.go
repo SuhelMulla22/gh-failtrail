@@ -42,12 +42,12 @@ type Result struct {
 }
 
 var (
-	vitestRe     = regexp.MustCompile(`^\s{0,8}FAIL\s+(.+?)\s*$`)
-	vitestFileRe = regexp.MustCompile(`(?:^|\s)([^\s|>\[\]]+\.[cm]?[jt]sx?)(\s+>\s+.+|\s+\[\s[^\]]*\])$`)
-
-	pwRe       = regexp.MustCompile(`^\s*\d+\)\s+(?:\[([^\]]{1,40})\]\s+›\s+)?([^\s›]+\.[cm]?[jt]sx?):\d+:\d+\s+›\s+(.+?)\s*$`)
+	// Capture the optional project before the path so that spaces in either
+	// field never become part of the other field.
+	vitestRe   = regexp.MustCompile(`^\s{0,8}FAIL\s+(?:\|([^|]+)\|\s+|\[([^\]]+)\]\s+)?([^|>]+?\.[cm]?[jt]sx?)\s+(?:>\s+(.+?)|\[\s[^\]]*\])\s*$`)
+	pwRe       = regexp.MustCompile(`^\s*\d+\)\s+(?:\[([^\]]{1,40})\]\s+›\s+)?([^›]+?\.[cm]?[jt]sx?):\d+:\d+\s+›\s+(.+?)\s*$`)
 	retryRe    = regexp.MustCompile(`^\s*Retry #\d+`)
-	retrySufRe = regexp.MustCompile(`\s*\(retry #\d+\)`)
+	retrySufRe = regexp.MustCompile(`\s+\(retry #\d+\)$`)
 	summaryRe  = regexp.MustCompile(`^\s*\d+ (?:failed|passed|flaky|skipped)\b`)
 	browserRe  = regexp.MustCompile(`(?i)chromium|firefox|webkit|chrome|edge|safari`)
 
@@ -66,24 +66,9 @@ func vitestHeader(line string) (header, bool) {
 	if m == nil {
 		return header{}, false
 	}
-	rest := m[1]
-	idx := vitestFileRe.FindStringSubmatchIndex(rest)
-	if idx == nil {
-		return header{}, false
-	}
-	h := header{runner: "vitest", file: NormalizePath(rest[idx[2]:idx[3]])}
-	prefix := strings.TrimSpace(rest[:idx[2]])
-	if prefix != "" && !strings.HasPrefix(prefix, "|") && !strings.HasPrefix(prefix, "[") {
-		h.file = NormalizePath(rest[:idx[3]])
-		prefix = ""
-	}
-	label := strings.Trim(prefix, " |[]")
-	if label != "" {
-		h.label = label
-	}
-	suffix := strings.TrimSpace(rest[idx[4]:idx[5]])
-	if strings.HasPrefix(suffix, ">") {
-		parts := strings.Split(strings.TrimSpace(strings.TrimPrefix(suffix, ">")), " > ")
+	h := header{runner: "vitest", file: NormalizePath(m[3]), label: strings.TrimSpace(m[1] + m[2])}
+	if m[4] != "" {
+		parts := strings.Split(m[4], " > ")
 		for i := range parts {
 			parts[i] = strings.TrimSpace(parts[i])
 		}
@@ -157,7 +142,7 @@ func scanEnv(lines []string) (Env, bool) {
 				oses[v] = true
 			}
 		}
-		if m := shardFlagRe.FindStringSubmatch(l); m != nil {
+		for _, m := range shardFlagRe.FindAllStringSubmatch(l, -1) {
 			shards[m[1]] = true
 		}
 		if m := shardLineRe.FindStringSubmatch(l); m != nil {

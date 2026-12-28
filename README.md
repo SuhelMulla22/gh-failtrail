@@ -4,7 +4,7 @@ Give FailTrail a failed GitHub Actions job URL to see where the same Vitest or P
 
 ## Quick start
 
-With [GitHub CLI](https://cli.github.com/) installed, use the following command once the first binary release is published. Before then, use the source build below.
+Install [GitHub CLI](https://cli.github.com/) and use the latest published binary release. If no release is available for your platform, [build from source](#build-from-source).
 
 ```sh
 gh extension install SuhelMulla22/gh-failtrail

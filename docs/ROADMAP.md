@@ -3,8 +3,8 @@
 ## Good first contributions
 
 - Add a synthetic Vitest suite-load failure with a nearby passing suite.
-- Exercise Playwright filenames containing spaces and a title with literal separator characters.
-- Add a regression for interleaved shards, including an example that must remain uncertain.
+- Exercise Playwright titles that contain literal suite separators.
+- Investigate how to associate interleaved shards with individual test records when reliable prefixes exist.
 
 ## Before expanding reporter support
 
